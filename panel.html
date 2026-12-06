@@ -82,6 +82,7 @@
     .btn-primary { background: var(--primary); }
     .btn-tomorrow { background: #0284C7; }
     .btn-wa-batch { background: #16A34A; }
+    .btn-block { background: #D97706; }
     .btn-wa {
       background: #16A34A;
       padding: 7px 12px;
@@ -163,6 +164,16 @@
       padding: 3px 8px;
       border-radius: 999px;
     }
+    .badge-closed {
+      display: inline-block;
+      background: #FEE2E2;
+      color: #991B1B;
+      border: 1px solid #FCA5A5;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
     .actions-group {
       display: flex;
       gap: 6px;
@@ -184,6 +195,7 @@
       <button class="btn-primary" onclick="loadBookings()">Cargar Citas</button>
       <button class="btn-tomorrow" onclick="loadTomorrowBookings()">Ver Mañana</button>
       <button class="btn-wa-batch" onclick="sendBatchTomorrowWa()">Avisar Pendientes de Mañana (WhatsApp)</button>
+      <button class="btn-block" onclick="blockDay()">Bloquear día (Festivo / Cerrado)</button>
     </div>
 
     <div id="statusBanner" class="status-banner" style="display:none;"></div>
@@ -352,28 +364,33 @@
         const hIni = new Date(b.startIso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
         const hFin = new Date(b.endIso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
         const fullName = `${b.firstName || ""} ${b.lastName || ""}`.trim() || b.title;
-        const waPhone = normalizeWaPhone(b.phone);
+        const isBlockedDay = (b.serviceName === "NO LABORABLE") || (b.firstName === "NO LABORABLE");
+        const waPhone = isBlockedDay ? "" : normalizeWaPhone(b.phone);
         const notified = isWaNotified(b);
 
-        const waBadge = !waPhone
-          ? `<span style="color:#94A3B8; font-size:0.8rem;">Sin tel.</span>`
-          : (notified
-              ? `<span class="badge-sent">✓ Avisado</span>`
-              : `<span class="badge-pending">Pendiente</span>`);
+        const waBadge = isBlockedDay
+          ? `<span class="badge-closed">Festivo / Cerrado</span>`
+          : (!waPhone
+              ? `<span style="color:#94A3B8; font-size:0.8rem;">Sin tel.</span>`
+              : (notified
+                  ? `<span class="badge-sent">✓ Avisado</span>`
+                  : `<span class="badge-pending">Pendiente</span>`));
 
         const waButton = waPhone
           ? `<button class="btn-wa" onclick="openSingleWa(${idx})">WhatsApp</button>`
           : "";
 
-        const codeBadge = b.reservationCode
+        const codeBadge = (!isBlockedDay && b.reservationCode)
           ? `<span class="code-pill">${escapeHtml(b.reservationCode)}</span>`
           : `-`;
+
+        const cancelLabel = isBlockedDay ? "Desbloquear día" : "Cancelar";
 
         const tr = document.createElement("tr");
         tr.innerHTML = `
           <td><strong>${hIni} - ${hFin}</strong></td>
           <td>${escapeHtml(fullName)}</td>
-          <td>${escapeHtml(b.phone || "-")}</td>
+          <td>${escapeHtml(isBlockedDay ? "-" : (b.phone || "-"))}</td>
           <td>
             ${escapeHtml(b.serviceName || b.title)}
             ${b.reason ? `<br><small style="color:#64748B;">${escapeHtml(b.reason)}</small>` : ""}
@@ -383,7 +400,7 @@
           <td>
             <div class="actions-group">
               ${waButton}
-              <button class="btn-cancel" onclick="cancelBooking('${escapeHtml(b.bookingId)}')">Cancelar</button>
+              <button class="btn-cancel" onclick="cancelBooking('${escapeHtml(b.bookingId)}', ${isBlockedDay})">${cancelLabel}</button>
             </div>
           </td>
         `;
@@ -422,8 +439,8 @@
           .sort((a, b) => new Date(a.startIso) - new Date(b.startIso));
 
         renderTable();
-        const pendientesWa = currentBookings.filter(b => normalizeWaPhone(b.phone) && !isWaNotified(b)).length;
-        showBanner(`Se han encontrado ${currentBookings.length} cita(s) para el ${ds} · Pendientes de aviso WhatsApp: ${pendientesWa}.`, false);
+        const pendientesWa = currentBookings.filter(b => b.serviceName !== "NO LABORABLE" && normalizeWaPhone(b.phone) && !isWaNotified(b)).length;
+        showBanner(`Se han encontrado ${currentBookings.length} registro(s) para el ${ds} · Pendientes de aviso WhatsApp: ${pendientesWa}.`, false);
         return currentBookings;
       } catch (e) {
         showBanner("Error de conexión: " + e.message, true);
@@ -449,7 +466,7 @@
       const list = await fetchBookingsForDate(tomorrow);
       if (!list) return;
 
-      const pendientes = list.filter(b => normalizeWaPhone(b.phone) && !isWaNotified(b));
+      const pendientes = list.filter(b => b.serviceName !== "NO LABORABLE" && normalizeWaPhone(b.phone) && !isWaNotified(b));
       if (!pendientes.length) {
         alert(`No quedan citas pendientes de avisar por WhatsApp para mañana (${tomorrow}).`);
         return;
@@ -475,12 +492,62 @@
         window.open(url, "_blank", "noopener");
       }
 
-      const restantes = currentBookings.filter(b => normalizeWaPhone(b.phone) && !isWaNotified(b)).length;
-      showBanner(`Se han encontrado ${currentBookings.length} cita(s) para el ${tomorrow} · Pendientes de aviso WhatsApp: ${restantes}.`, false);
+      const restantes = currentBookings.filter(b => b.serviceName !== "NO LABORABLE" && normalizeWaPhone(b.phone) && !isWaNotified(b)).length;
+      showBanner(`Se han encontrado ${currentBookings.length} registro(s) para el ${tomorrow} · Pendientes de aviso WhatsApp: ${restantes}.`, false);
     }
 
-    async function cancelBooking(bookingId) {
-      if (!confirm("¿Seguro que deseas cancelar esta cita definitivamente?")) return;
+    async function blockDay() {
+      const ds = document.getElementById("filterDate").value;
+      const pass = document.getElementById("adminPass").value;
+      if (!pass) {
+        showBanner("Introduce la clave del panel antes de bloquear un día.", true);
+        return;
+      }
+      if (!ds) {
+        alert("Selecciona la fecha que deseas marcar como festivo o no laborable.");
+        return;
+      }
+
+      const motivo = prompt(`Motivo del cierre para el día ${ds} (ej. Festivo, Vacaciones, Cerrado):`, "Festivo / Día no laborable");
+      if (motivo === null) return;
+
+      showBanner(`Bloqueando el día ${ds} como no laborable...`, false);
+      try {
+        const res = await fetch(MASTER_GAS_URL, {
+          method: "POST",
+          body: JSON.stringify({
+            action: "adminCreateBooking",
+            agendaCode: AGENDA_CODE,
+            payload: {
+              adminPassword: pass,
+              startIso: new Date(`${ds}T00:00:00`).toISOString(),
+              endIso: new Date(`${ds}T23:59:59`).toISOString(),
+              serviceId: "bloqueo_dia",
+              serviceName: "NO LABORABLE",
+              firstName: "NO LABORABLE",
+              lastName: "",
+              phone: "000000000",
+              reason: motivo.trim() || "Festivo / Día no laborable"
+            }
+          })
+        }).then(r => r.json());
+
+        if (res.resultCode === "OK") {
+          alert(`Día ${ds} marcado como festivo / no laborable.`);
+          await fetchBookingsForDate(ds);
+        } else {
+          showBanner(res.resultMessage || "No se pudo bloquear el día.", true);
+        }
+      } catch (e) {
+        showBanner("Error de conexión: " + e.message, true);
+      }
+    }
+
+    async function cancelBooking(bookingId, isBlockedDay) {
+      const msg = isBlockedDay
+        ? "¿Seguro que deseas desbloquear este día festivo para que vuelva a admitir citas?"
+        : "¿Seguro que deseas cancelar esta cita definitivamente?";
+      if (!confirm(msg)) return;
       const pass = document.getElementById("adminPass").value;
       try {
         const res = await fetch(MASTER_GAS_URL, {
@@ -498,7 +565,7 @@
         if (res.resultCode === "OK") {
           loadBookings();
         } else {
-          alert(res.resultMessage || "No se pudo cancelar la cita.");
+          alert(res.resultMessage || "No se pudo completar la acción.");
         }
       } catch (e) {
         alert("Error de conexión: " + e.message);
