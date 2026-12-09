@@ -32,6 +32,11 @@
     }
     .header {
       margin-bottom: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 10px;
     }
     .header h1 {
       font-size: 1.65rem;
@@ -43,6 +48,32 @@
       font-size: 0.92rem;
       color: var(--muted);
       font-weight: 500;
+    }
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #F1F5F9;
+      color: #475569;
+      border: 1px solid #CBD5E1;
+      font-size: 0.8rem;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 999px;
+    }
+    .live-pill.active {
+      background: #ECFDF5;
+      color: #166534;
+      border-color: #86EFAC;
+    }
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #94A3B8;
+    }
+    .live-pill.active .live-dot {
+      background: #16A34A;
     }
     .toolbar {
       background: #F8FAFC;
@@ -268,15 +299,21 @@
 <body>
   <div class="panel-box">
     <div class="header">
-      <h1 id="panelTitle">Panel · Agenda</h1>
-      <div class="sub" id="panelSub">Cargando configuración...</div>
+      <div>
+        <h1 id="panelTitle">Panel · Agenda</h1>
+        <div class="sub" id="panelSub">Cargando configuración...</div>
+      </div>
+      <div id="liveIndicator" class="live-pill" title="Sincronización automática cada 45 segundos">
+        <span class="live-dot"></span>
+        <span id="liveText">Auto-refresco en espera</span>
+      </div>
     </div>
 
     <div class="toolbar">
       <input type="text" id="agendaCodeInput" placeholder="Código Agenda" style="width:145px;" />
       <input type="password" id="adminPass" placeholder="Clave Panel" style="width:160px;" />
       <input type="date" id="filterDate" />
-      <button class="btn-primary" onclick="loadBookings()">Cargar Citas</button>
+      <button class="btn-primary" onclick="loadBookings()">Actualizar Ahora</button>
       <button class="btn-tomorrow" onclick="loadTomorrowBookings()">Ver Mañana</button>
       <button class="btn-wa-batch" onclick="sendBatchTomorrowWa()">Avisar Pendientes de Mañana (WhatsApp)</button>
       <button class="btn-block" onclick="blockDay()">Bloquear día (Festivo / Cerrado)</button>
@@ -300,7 +337,7 @@
         <tbody id="bookingsBody">
           <tr>
             <td colspan="7" style="text-align:center; color:#64748B; padding:20px;">
-              Introduce la clave del panel y pulsa "Cargar Citas".
+              Introduce la clave del panel para cargar las citas automáticamente.
             </td>
           </tr>
         </tbody>
@@ -339,20 +376,83 @@
     const params = new URLSearchParams(window.location.search);
     let AGENDA_CODE = (params.get("agenda") || params.get("agendaCode") || localStorage.getItem("sag_panel_agenda") || "").trim().toUpperCase();
     const DAYS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
+    const AUTO_REFRESH_MS = 45000;
 
     let BIZ_NAME = AGENDA_CODE;
     let CFG = {};
     let currentBookings = [];
     let configLoadedFor = "";
+    let isFetchingBookings = false;
+    let autoRefreshEnabled = false;
 
     const agendaCodeInput = document.getElementById("agendaCodeInput");
+    const adminPassInput = document.getElementById("adminPass");
+    const filterDateInput = document.getElementById("filterDate");
+
     agendaCodeInput.value = AGENDA_CODE;
-    agendaCodeInput.onchange = () => {
+    filterDateInput.value = toYMD(new Date());
+
+    // Recuperar clave guardada en la sesión actual si existe
+    try {
+      const savedPass = sessionStorage.getItem("sag_panel_pass_" + (AGENDA_CODE || "default"));
+      if (savedPass) adminPassInput.value = savedPass;
+    } catch (e) {}
+
+    function saveSessionPass() {
+      try {
+        if (adminPassInput.value) {
+          sessionStorage.setItem("sag_panel_pass_" + (AGENDA_CODE || "default"), adminPassInput.value);
+        }
+      } catch (e) {}
+    }
+
+    function updateLiveIndicator(active, customText) {
+      const pill = document.getElementById("liveIndicator");
+      const txt = document.getElementById("liveText");
+      if (active) {
+        pill.classList.add("active");
+        txt.textContent = customText || "En vivo · Actualización cada 45s";
+      } else {
+        pill.classList.remove("active");
+        txt.textContent = customText || "Auto-refresco en espera";
+      }
+    }
+
+    agendaCodeInput.onchange = async () => {
       AGENDA_CODE = agendaCodeInput.value.trim().toUpperCase();
       agendaCodeInput.value = AGENDA_CODE;
       localStorage.setItem("sag_panel_agenda", AGENDA_CODE);
       configLoadedFor = "";
-      initPanel();
+      try {
+        const savedPass = sessionStorage.getItem("sag_panel_pass_" + (AGENDA_CODE || "default"));
+        if (savedPass && !adminPassInput.value) adminPassInput.value = savedPass;
+      } catch (e) {}
+      await initPanel();
+      if (AGENDA_CODE && adminPassInput.value && filterDateInput.value) {
+        await fetchBookingsForDate(filterDateInput.value, false);
+      }
+    };
+
+    adminPassInput.onchange = async () => {
+      saveSessionPass();
+      if (AGENDA_CODE && adminPassInput.value && filterDateInput.value) {
+        await fetchBookingsForDate(filterDateInput.value, false);
+      }
+    };
+
+    adminPassInput.onkeydown = async (e) => {
+      if (e.key === "Enter") {
+        saveSessionPass();
+        if (AGENDA_CODE && adminPassInput.value && filterDateInput.value) {
+          await fetchBookingsForDate(filterDateInput.value, false);
+        }
+      }
+    };
+
+    filterDateInput.onchange = async () => {
+      if (AGENDA_CODE && adminPassInput.value && filterDateInput.value) {
+        await fetchBookingsForDate(filterDateInput.value, false);
+      }
     };
 
     function toYMD(d) {
@@ -368,7 +468,6 @@
       return toYMD(t);
     }
 
-    document.getElementById("filterDate").value = toYMD(new Date());
     document.getElementById("mDate").onchange = () => populateModalTimeOptions(document.getElementById("mTime").value);
 
     function showBanner(msg, isError) {
@@ -501,7 +600,8 @@
       if (cod) lines.push(`🔑 *Código:* ${cod}`);
       lines.push("¡Te esperamos!");
 
-      return `https://wa.me/${waPhone}?text=${encodeURIComponent(lines.join("\n"))}`;
+      return `https://wa.me/${waPhone}?text=${encodeURIComponent(lines.join("
+"))}`;
     }
 
     function openSingleWa(idx) {
@@ -673,7 +773,7 @@
 
         closeBookingModal();
         document.getElementById("filterDate").value = dateStr;
-        await fetchBookingsForDate(dateStr);
+        await fetchBookingsForDate(dateStr, false);
       } catch (e) {
         errBox.textContent = "Error de conexión: " + e.message;
         errBox.style.display = "block";
@@ -851,21 +951,26 @@
       });
     }
 
-    async function fetchBookingsForDate(ds) {
+    async function fetchBookingsForDate(ds, silent) {
+      if (isFetchingBookings) return null;
       AGENDA_CODE = agendaCodeInput.value.trim().toUpperCase();
       if (!AGENDA_CODE) {
-        showBanner("Introduce el código de agenda antes de consultar las citas.", true);
+        if (!silent) showBanner("Introduce el código de agenda antes de consultar las citas.", true);
         return null;
       }
       await initPanel();
 
       const pass = document.getElementById("adminPass").value;
       if (!pass) {
-        showBanner("Introduce la clave del panel antes de consultar las citas.", true);
+        if (!silent) showBanner("Introduce la clave del panel antes de consultar las citas.", true);
         return null;
       }
 
-      showBanner(`Consultando citas para el ${ds}...`, false);
+      isFetchingBookings = true;
+      if (!silent) {
+        showBanner(`Consultando citas para el ${ds}...`, false);
+      }
+
       try {
         const res = await fetch(MASTER_GAS_URL, {
           method: "POST",
@@ -881,39 +986,48 @@
         }).then(r => r.json());
 
         if (res.resultCode !== "OK") {
-          showBanner(res.resultMessage || "Error cargando citas.", true);
+          autoRefreshEnabled = false;
+          updateLiveIndicator(false, "Clave incorrecta o sin acceso");
+          if (!silent) showBanner(res.resultMessage || "Error cargando citas.", true);
           return null;
         }
+
+        saveSessionPass();
+        autoRefreshEnabled = true;
 
         currentBookings = ((res.data && res.data.bookings) || [])
           .sort((a, b) => new Date(a.startIso) - new Date(b.startIso));
 
         renderTable();
+        const ahora = new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
         const pendientesWa = currentBookings.filter(b => b.serviceName !== "NO LABORABLE" && normalizeWaPhone(b.phone) && !isWaNotified(b)).length;
-        showBanner(`Se han encontrado ${currentBookings.length} registro(s) para el ${ds} · Pendientes de aviso WhatsApp: ${pendientesWa}.`, false);
+        showBanner(`Se han encontrado ${currentBookings.length} registro(s) para el ${ds} · Pendientes de aviso WhatsApp: ${pendientesWa} · Actualizado: ${ahora}.`, false);
+        updateLiveIndicator(true, `En vivo · Última sync ${ahora}`);
         return currentBookings;
       } catch (e) {
-        showBanner("Error de conexión: " + e.message, true);
+        if (!silent) showBanner("Error de conexión: " + e.message, true);
         return null;
+      } finally {
+        isFetchingBookings = false;
       }
     }
 
     async function loadBookings() {
       const ds = document.getElementById("filterDate").value;
       if (!ds) return;
-      await fetchBookingsForDate(ds);
+      await fetchBookingsForDate(ds, false);
     }
 
     async function loadTomorrowBookings() {
       const tomorrow = getTomorrowYMD();
       document.getElementById("filterDate").value = tomorrow;
-      await fetchBookingsForDate(tomorrow);
+      await fetchBookingsForDate(tomorrow, false);
     }
 
     async function sendBatchTomorrowWa() {
       const tomorrow = getTomorrowYMD();
       document.getElementById("filterDate").value = tomorrow;
-      const list = await fetchBookingsForDate(tomorrow);
+      const list = await fetchBookingsForDate(tomorrow, false);
       if (!list) return;
 
       const pendientes = list.filter(b => b.serviceName !== "NO LABORABLE" && normalizeWaPhone(b.phone) && !isWaNotified(b));
@@ -922,7 +1036,9 @@
         return;
       }
 
-      if (!confirm(`Hay ${pendientes.length} cita(s) pendiente(s) de avisar para mañana (${tomorrow}).\n\nSe abrirá WhatsApp para cada cliente uno por uno y se marcarán como avisados. ¿Comenzar?`)) {
+      if (!confirm(`Hay ${pendientes.length} cita(s) pendiente(s) de avisar para mañana (${tomorrow}).
+
+Se abrirá WhatsApp para cada cliente uno por uno y se marcarán como avisados. ¿Comenzar?`)) {
         return;
       }
 
@@ -933,7 +1049,10 @@
         const nombre = `${b.firstName || ""} ${b.lastName || ""}`.trim() || b.phone;
 
         if (i > 0) {
-          const seguir = confirm(`Siguiente aviso (${i + 1} de ${pendientes.length}):\n${hora} - ${nombre} (${b.phone})\n\nPulsa Aceptar para abrir su WhatsApp o Cancelar para detener.`);
+          const seguir = confirm(`Siguiente aviso (${i + 1} de ${pendientes.length}):
+${hora} - ${nombre} (${b.phone})
+
+Pulsa Aceptar para abrir su WhatsApp o Cancelar para detener.`);
           if (!seguir) break;
         }
 
@@ -989,7 +1108,7 @@
 
         if (res.resultCode === "OK") {
           alert(`Día ${ds} marcado como festivo / no laborable.`);
-          await fetchBookingsForDate(ds);
+          await fetchBookingsForDate(ds, false);
         } else {
           showBanner(res.resultMessage || "No se pudo bloquear el día.", true);
         }
@@ -1018,7 +1137,7 @@
         }).then(r => r.json());
 
         if (res.resultCode === "OK") {
-          loadBookings();
+          await fetchBookingsForDate(document.getElementById("filterDate").value, false);
         } else {
           alert(res.resultMessage || "No se pudo completar la acción.");
         }
@@ -1027,7 +1146,33 @@
       }
     }
 
-    initPanel();
+    // Auto-refresco silencioso en segundo plano
+    setInterval(() => {
+      if (!autoRefreshEnabled) return;
+      if (document.hidden) return;
+      if (document.getElementById("bookingModal").classList.contains("open")) return;
+      const ds = filterDateInput.value;
+      if (AGENDA_CODE && adminPassInput.value && ds) {
+        fetchBookingsForDate(ds, true);
+      }
+    }, AUTO_REFRESH_MS);
+
+    // También sincroniza al volver a enfocar la pestaña
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && autoRefreshEnabled && !document.getElementById("bookingModal").classList.contains("open")) {
+        const ds = filterDateInput.value;
+        if (AGENDA_CODE && adminPassInput.value && ds) {
+          fetchBookingsForDate(ds, true);
+        }
+      }
+    });
+
+    (async () => {
+      await initPanel();
+      if (AGENDA_CODE && adminPassInput.value && filterDateInput.value) {
+        await fetchBookingsForDate(filterDateInput.value, false);
+      }
+    })();
   </script>
 </body>
 </html>
