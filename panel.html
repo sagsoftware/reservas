@@ -55,7 +55,7 @@
       align-items: center;
       margin-bottom: 16px;
     }
-    input[type="password"], input[type="date"] {
+    input[type="text"], input[type="password"], input[type="date"], input[type="tel"], select {
       padding: 10px 14px;
       border: 1.5px solid #CBD5E1;
       border-radius: 10px;
@@ -64,7 +64,7 @@
       color: var(--text);
       outline: none;
     }
-    input[type="password"]:focus, input[type="date"]:focus {
+    input[type="text"]:focus, input[type="password"]:focus, input[type="date"]:focus, input[type="tel"]:focus, select:focus {
       border-color: var(--primary);
     }
     button {
@@ -83,6 +83,12 @@
     .btn-tomorrow { background: #0284C7; }
     .btn-wa-batch { background: #16A34A; }
     .btn-block { background: #D97706; }
+    .btn-free {
+      background: #0D9488;
+      padding: 7px 12px;
+      font-size: 0.84rem;
+      border-radius: 8px;
+    }
     .btn-wa {
       background: #16A34A;
       padding: 7px 12px;
@@ -94,6 +100,9 @@
       padding: 7px 12px;
       font-size: 0.84rem;
       border-radius: 8px;
+    }
+    .btn-sec {
+      background: #64748B;
     }
     .status-banner {
       background: #ECFDF5;
@@ -132,6 +141,23 @@
       border-bottom: 1px solid var(--border);
       font-size: 0.94rem;
       vertical-align: middle;
+    }
+    tr.free-row {
+      background: #F8FDFC;
+      cursor: pointer;
+    }
+    tr.free-row:hover {
+      background: #ECFDF5;
+    }
+    .badge-free {
+      display: inline-block;
+      background: #E0F2FE;
+      color: #0369A1;
+      border: 1px solid #7DD3FC;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
     }
     .code-pill {
       display: inline-block;
@@ -180,6 +206,63 @@
       align-items: center;
       flex-wrap: wrap;
     }
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.5);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 999;
+    }
+    .modal-backdrop.open {
+      display: flex;
+    }
+    .modal-card {
+      width: 100%;
+      max-width: 480px;
+      background: #FFFFFF;
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+    }
+    .modal-card h3 {
+      margin-bottom: 6px;
+      color: var(--text);
+      font-size: 1.2rem;
+    }
+    .modal-sub {
+      font-size: 0.88rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    .modal-card label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 700;
+      margin-top: 10px;
+      margin-bottom: 4px;
+    }
+    .modal-card input, .modal-card select {
+      width: 100%;
+    }
+    .modal-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+      margin-top: 18px;
+    }
+    .modal-err {
+      color: #B91C1C;
+      background: #FEF2F2;
+      border: 1px solid #FCA5A5;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      margin-top: 10px;
+      display: none;
+    }
   </style>
 </head>
 <body>
@@ -190,7 +273,8 @@
     </div>
 
     <div class="toolbar">
-      <input type="password" id="adminPass" placeholder="Clave Panel" />
+      <input type="text" id="agendaCodeInput" placeholder="Código Agenda" style="width:145px;" />
+      <input type="password" id="adminPass" placeholder="Clave Panel" style="width:160px;" />
       <input type="date" id="filterDate" />
       <button class="btn-primary" onclick="loadBookings()">Cargar Citas</button>
       <button class="btn-tomorrow" onclick="loadTomorrowBookings()">Ver Mañana</button>
@@ -224,13 +308,52 @@
     </div>
   </div>
 
+  <div id="bookingModal" class="modal-backdrop" onclick="if(event.target===this)closeBookingModal()">
+    <div class="modal-card">
+      <h3>Nueva Reserva y Alta de Cliente</h3>
+      <div id="modalSlotInfo" class="modal-sub"></div>
+      <label>Fecha</label>
+      <input type="date" id="mDate" />
+      <label>Hora de inicio</label>
+      <select id="mTime"></select>
+      <label>Servicio</label>
+      <select id="mService" onchange="onModalServiceChange()"></select>
+      <label>Nombre *</label>
+      <input type="text" id="mFirstName" placeholder="Nombre del cliente" />
+      <label>Apellidos *</label>
+      <input type="text" id="mLastName" placeholder="Apellidos del cliente" />
+      <label>Teléfono *</label>
+      <input type="tel" id="mPhone" placeholder="Ej. 600123123" />
+      <label>Motivo</label>
+      <select id="mReason"></select>
+      <div id="mError" class="modal-err"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-sec" onclick="closeBookingModal()">Cancelar</button>
+        <button type="button" id="mSaveBtn" onclick="submitAdminBooking()">Confirmar Reserva</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const MASTER_GAS_URL = "https://script.google.com/macros/s/AKfycbxmbvJkocw-nHgpQGUp5ODYvRb-m1AuvblmBkU_VIOJ5RHLR2uCMsMkBQP_PqGm7CKZ/exec";
     const params = new URLSearchParams(window.location.search);
-    const AGENDA_CODE = (params.get("agenda") || "").trim().toUpperCase();
+    let AGENDA_CODE = (params.get("agenda") || params.get("agendaCode") || localStorage.getItem("sag_panel_agenda") || "").trim().toUpperCase();
+    const DAYS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
 
     let BIZ_NAME = AGENDA_CODE;
+    let CFG = {};
     let currentBookings = [];
+    let configLoadedFor = "";
+
+    const agendaCodeInput = document.getElementById("agendaCodeInput");
+    agendaCodeInput.value = AGENDA_CODE;
+    agendaCodeInput.onchange = () => {
+      AGENDA_CODE = agendaCodeInput.value.trim().toUpperCase();
+      agendaCodeInput.value = AGENDA_CODE;
+      localStorage.setItem("sag_panel_agenda", AGENDA_CODE);
+      configLoadedFor = "";
+      initPanel();
+    };
 
     function toYMD(d) {
       const y = d.getFullYear();
@@ -246,6 +369,7 @@
     }
 
     document.getElementById("filterDate").value = toYMD(new Date());
+    document.getElementById("mDate").onchange = () => populateModalTimeOptions(document.getElementById("mTime").value);
 
     function showBanner(msg, isError) {
       const el = document.getElementById("statusBanner");
@@ -262,12 +386,47 @@
         .replace(/"/g, "&quot;");
     }
 
+    function populateCatalogSelects() {
+      const mSrvSel = document.getElementById("mService");
+      mSrvSel.innerHTML = "";
+      const serviciosCfg = (Array.isArray(CFG.servicios) && CFG.servicios.length)
+        ? CFG.servicios
+        : [{ id: "srv_1", nombre: "Cita", duracionMinutos: CFG.duracionPorDefectoMinutos || 30 }];
+      serviciosCfg.forEach(s => {
+        const o = document.createElement("option");
+        o.value = JSON.stringify(s);
+        o.textContent = `${s.nombre} (${s.duracionMinutos || CFG.duracionPorDefectoMinutos || 30} min)`;
+        mSrvSel.appendChild(o);
+      });
+
+      const mReasonSel = document.getElementById("mReason");
+      mReasonSel.innerHTML = "";
+      (Array.isArray(CFG.categoriasMotivo) && CFG.categoriasMotivo.length ? CFG.categoriasMotivo : ["Consulta"]).forEach(c => {
+        const o = document.createElement("option");
+        o.value = c;
+        o.textContent = c;
+        mReasonSel.appendChild(o);
+      });
+    }
+    populateCatalogSelects();
+
     async function initPanel() {
+      AGENDA_CODE = agendaCodeInput.value.trim().toUpperCase();
       if (!AGENDA_CODE) {
-        document.getElementById("panelSub").textContent = "Falta el parámetro ?agenda=CODIGO en la URL.";
-        return;
+        document.getElementById("panelTitle").textContent = "Panel · Agenda";
+        document.getElementById("panelSub").textContent = "Introduce el código de agenda o usa ?agenda=CODIGO en la URL.";
+        return false;
       }
+      localStorage.setItem("sag_panel_agenda", AGENDA_CODE);
+      BIZ_NAME = AGENDA_CODE;
+      document.getElementById("panelTitle").textContent = `Panel · ${BIZ_NAME}`;
       document.getElementById("panelSub").textContent = `Agenda: ${AGENDA_CODE} · Conectando...`;
+
+      if (configLoadedFor === AGENDA_CODE && CFG && Object.keys(CFG).length > 0) {
+        document.getElementById("panelSub").textContent = `Agenda: ${AGENDA_CODE} · Estado: ${CFG._status || "ACTIVO"}`;
+        return true;
+      }
+
       try {
         const res = await fetch(MASTER_GAS_URL, {
           method: "POST",
@@ -279,18 +438,25 @@
         }).then(r => r.json());
 
         if (res.resultCode === "OK" && res.data) {
-          const cfg = res.data.config || {};
+          CFG = res.data.config || {};
           const status = res.data.status || "ACTIVO";
-          BIZ_NAME = cfg.nombreNegocio || AGENDA_CODE;
-          if (cfg.colorPrimario) {
-            document.documentElement.style.setProperty("--primary", cfg.colorPrimario);
+          CFG._status = status;
+          configLoadedFor = AGENDA_CODE;
+          BIZ_NAME = CFG.nombreNegocio || AGENDA_CODE;
+          if (CFG.colorPrimario) {
+            document.documentElement.style.setProperty("--primary", CFG.colorPrimario);
           }
           document.title = `Panel · ${BIZ_NAME}`;
           document.getElementById("panelTitle").textContent = `Panel · ${BIZ_NAME}`;
           document.getElementById("panelSub").textContent = `Agenda: ${AGENDA_CODE} · Estado: ${status}`;
+          populateCatalogSelects();
+          return true;
         }
+        document.getElementById("panelSub").textContent = `Agenda: ${AGENDA_CODE}`;
+        return false;
       } catch (e) {
         document.getElementById("panelSub").textContent = `Agenda: ${AGENDA_CODE}`;
+        return false;
       }
     }
 
@@ -335,7 +501,8 @@
       if (cod) lines.push(`🔑 *Código:* ${cod}`);
       lines.push("¡Te esperamos!");
 
-      return `https://wa.me/${waPhone}?text=${encodeURIComponent(lines.join("\n"))}`;
+      return `https://wa.me/${waPhone}?text=${encodeURIComponent(lines.join("
+"))}`;
     }
 
     function openSingleWa(idx) {
@@ -351,46 +518,323 @@
       window.open(url, "_blank", "noopener");
     }
 
-    function renderTable() {
-      const tbody = document.getElementById("bookingsBody");
-      tbody.innerHTML = "";
+    function getSelectedServiceObj() {
+      const mSrvSel = document.getElementById("mService");
+      return JSON.parse(mSrvSel.value || JSON.stringify({ id: "srv_1", nombre: "Cita", duracionMinutos: CFG.duracionPorDefectoMinutos || 30 }));
+    }
 
-      if (!currentBookings.length) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#64748B; padding:20px;">No hay citas registradas para esta fecha.</td></tr>`;
+    function getDayRanges(dateStr) {
+      if (!dateStr || !CFG.horariosSemanales) return [];
+      const dt = new Date(`${dateStr}T00:00:00`);
+      if (isNaN(dt.getTime())) return [];
+      return CFG.horariosSemanales[DAYS[dt.getDay()]] || [];
+    }
+
+    function getFreeSlotStartsForDate(dateStr, durationMin, bookingsList) {
+      const ranges = getDayRanges(dateStr);
+      const stepMs = (Number(CFG.intervaloRejillaMinutos) || 15) * 60000;
+      const durMs = (Number(durationMin) || Number(CFG.duracionPorDefectoMinutos) || 30) * 60000;
+      const busy = (bookingsList || []).map(b => ({
+        s: new Date(b.startIso).getTime(),
+        e: new Date(b.endIso).getTime()
+      }));
+      const freeStarts = [];
+
+      ranges.forEach(r => {
+        if (!r || !r.inicio || !r.fin) return;
+        let cur = new Date(`${dateStr}T${r.inicio}:00`).getTime();
+        const lim = new Date(`${dateStr}T${r.fin}:00`).getTime();
+        if (isNaN(cur) || isNaN(lim)) return;
+        while (cur + durMs <= lim) {
+          const end = cur + durMs;
+          const overlaps = busy.some(b => cur < b.e && end > b.s);
+          if (!overlaps) freeStarts.push(cur);
+          cur += stepMs;
+        }
+      });
+
+      return freeStarts;
+    }
+
+    function populateModalTimeOptions(preferredHhMm) {
+      const dateStr = document.getElementById("mDate").value;
+      const srv = getSelectedServiceObj();
+      const durMin = Number(srv.duracionMinutos) || Number(CFG.duracionPorDefectoMinutos) || 30;
+      const freeStarts = getFreeSlotStartsForDate(dateStr, durMin, currentBookings);
+      const tSel = document.getElementById("mTime");
+      tSel.innerHTML = "";
+
+      freeStarts.forEach(ms => {
+        const dt = new Date(ms);
+        const hhmm = dt.toTimeString().slice(0, 5);
+        const opt = document.createElement("option");
+        opt.value = hhmm;
+        opt.textContent = hhmm;
+        tSel.appendChild(opt);
+      });
+
+      if (preferredHhMm && Array.from(tSel.options).some(o => o.value === preferredHhMm)) {
+        tSel.value = preferredHhMm;
+      } else if (tSel.options.length > 0) {
+        tSel.selectedIndex = 0;
+      }
+    }
+
+    function onModalServiceChange() {
+      populateModalTimeOptions(document.getElementById("mTime").value);
+    }
+
+    function openBookingModalForSlot(dateStr, hhmm) {
+      const pass = document.getElementById("adminPass").value;
+      if (!pass) {
+        showBanner("Introduce primero la clave del panel antes de crear una cita.", true);
+        return;
+      }
+      const mSrvSel = document.getElementById("mService");
+      const mReasonSel = document.getElementById("mReason");
+      document.getElementById("mDate").value = dateStr;
+      if (mSrvSel.options.length > 0) mSrvSel.selectedIndex = 0;
+      populateModalTimeOptions(hhmm);
+      document.getElementById("mFirstName").value = "";
+      document.getElementById("mLastName").value = "";
+      document.getElementById("mPhone").value = "";
+      if (mReasonSel.options.length > 0) mReasonSel.selectedIndex = 0;
+      const errBox = document.getElementById("mError");
+      errBox.style.display = "none";
+      errBox.textContent = "";
+      document.getElementById("modalSlotInfo").textContent =
+        `Fecha: ${dateStr}${hhmm ? ` · Hora seleccionada: ${hhmm}` : ""}`;
+      document.getElementById("bookingModal").classList.add("open");
+      setTimeout(() => document.getElementById("mFirstName").focus(), 40);
+    }
+
+    function closeBookingModal() {
+      document.getElementById("bookingModal").classList.remove("open");
+    }
+
+    async function submitAdminBooking() {
+      const pass = document.getElementById("adminPass").value;
+      const dateStr = document.getElementById("mDate").value;
+      const hhmm = document.getElementById("mTime").value;
+      const firstName = document.getElementById("mFirstName").value.trim();
+      const lastName = document.getElementById("mLastName").value.trim();
+      const phone = document.getElementById("mPhone").value.trim();
+      const reason = document.getElementById("mReason").value;
+      const srv = getSelectedServiceObj();
+      const durMin = Number(srv.duracionMinutos) || Number(CFG.duracionPorDefectoMinutos) || 30;
+      const errBox = document.getElementById("mError");
+
+      errBox.style.display = "none";
+      if (!pass) {
+        errBox.textContent = "Falta la clave del panel.";
+        errBox.style.display = "block";
+        return;
+      }
+      if (!dateStr || !hhmm) {
+        errBox.textContent = "Selecciona fecha y hora.";
+        errBox.style.display = "block";
+        return;
+      }
+      if (!firstName || !phone) {
+        errBox.textContent = "Nombre y teléfono son obligatorios.";
+        errBox.style.display = "block";
         return;
       }
 
-      currentBookings.forEach((b, idx) => {
+      const startDt = new Date(`${dateStr}T${hhmm}:00`);
+      const endDt = new Date(startDt.getTime() + durMin * 60000);
+      const saveBtn = document.getElementById("mSaveBtn");
+      saveBtn.disabled = true;
+
+      try {
+        const res = await fetch(MASTER_GAS_URL, {
+          method: "POST",
+          body: JSON.stringify({
+            action: "adminCreateBooking",
+            agendaCode: AGENDA_CODE,
+            payload: {
+              adminPassword: pass,
+              startIso: startDt.toISOString(),
+              endIso: endDt.toISOString(),
+              serviceId: srv.id || "srv_1",
+              serviceName: srv.nombre || "Cita",
+              firstName: firstName,
+              lastName: lastName,
+              phone: phone,
+              reason: reason
+            }
+          })
+        }).then(r => r.json());
+
+        if (res.resultCode !== "OK") {
+          errBox.textContent = res.resultMessage || "No se pudo crear la reserva.";
+          errBox.style.display = "block";
+          return;
+        }
+
+        closeBookingModal();
+        document.getElementById("filterDate").value = dateStr;
+        await fetchBookingsForDate(dateStr);
+      } catch (e) {
+        errBox.textContent = "Error de conexión: " + e.message;
+        errBox.style.display = "block";
+      } finally {
+        saveBtn.disabled = false;
+      }
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById("bookingsBody");
+      tbody.innerHTML = "";
+      const dateStr = document.getElementById("filterDate").value;
+
+      const blockedWholeDay = currentBookings.find(b =>
+        (b.serviceName === "NO LABORABLE") || (b.firstName === "NO LABORABLE")
+      );
+
+      if (blockedWholeDay) {
+        const tr = document.createElement("tr");
+        const detail = blockedWholeDay.reason ? ` — ${blockedWholeDay.reason}` : "";
+        tr.innerHTML = `
+          <td><strong>Todo el día</strong></td>
+          <td>NO LABORABLE</td>
+          <td>-</td>
+          <td>${escapeHtml((blockedWholeDay.serviceName || "NO LABORABLE") + detail)}</td>
+          <td>-</td>
+          <td><span class="badge-closed">Festivo / Cerrado</span></td>
+          <td>
+            <div class="actions-group">
+              <button class="btn-cancel" onclick="cancelBooking('${escapeHtml(blockedWholeDay.bookingId)}', true)">Desbloquear día</button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+        return;
+      }
+
+      const ranges = getDayRanges(dateStr);
+      const stepMs = (Number(CFG.intervaloRejillaMinutos) || 15) * 60000;
+      const defDurMs = (Number(CFG.duracionPorDefectoMinutos) || 30) * 60000;
+      const rows = [];
+
+      if (ranges.length > 0) {
+        const handledBookingIds = new Set();
+
+        ranges.forEach(r => {
+          if (!r || !r.inicio || !r.fin) return;
+          let cur = new Date(`${dateStr}T${r.inicio}:00`).getTime();
+          const lim = new Date(`${dateStr}T${r.fin}:00`).getTime();
+          if (isNaN(cur) || isNaN(lim)) return;
+
+          while (cur + stepMs <= lim) {
+            const slotStart = cur;
+            const slotEnd = cur + stepMs;
+
+            const coveringBooking = currentBookings.find(b => {
+              const bs = new Date(b.startIso).getTime();
+              const be = new Date(b.endIso).getTime();
+              return slotStart < be && slotEnd > bs;
+            });
+
+            if (coveringBooking) {
+              if (!handledBookingIds.has(coveringBooking.bookingId)) {
+                handledBookingIds.add(coveringBooking.bookingId);
+                const idx = currentBookings.findIndex(x => x.bookingId === coveringBooking.bookingId);
+                rows.push({
+                  type: "booking",
+                  sortMs: new Date(coveringBooking.startIso).getTime(),
+                  booking: coveringBooking,
+                  bookingIdx: idx
+                });
+              }
+            } else if (cur + defDurMs <= lim) {
+              const hhmm = new Date(cur).toTimeString().slice(0, 5);
+              rows.push({
+                type: "free",
+                sortMs: cur,
+                hhmm: hhmm
+              });
+            }
+
+            cur += stepMs;
+          }
+        });
+
+        currentBookings.forEach((b, idx) => {
+          if (!handledBookingIds.has(b.bookingId)) {
+            rows.push({
+              type: "booking",
+              sortMs: new Date(b.startIso).getTime(),
+              booking: b,
+              bookingIdx: idx
+            });
+          }
+        });
+
+        rows.sort((a, b) => a.sortMs - b.sortMs);
+      } else {
+        currentBookings.forEach((b, idx) => {
+          rows.push({
+            type: "booking",
+            sortMs: new Date(b.startIso).getTime(),
+            booking: b,
+            bookingIdx: idx
+          });
+        });
+      }
+
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#64748B; padding:20px;">No hay tramos horarios configurados ni citas registradas para esta fecha.</td></tr>`;
+        return;
+      }
+
+      rows.forEach(item => {
+        const tr = document.createElement("tr");
+        if (item.type === "free") {
+          tr.className = "free-row";
+          tr.onclick = () => openBookingModalForSlot(dateStr, item.hhmm);
+          tr.innerHTML = `
+            <td><strong>${escapeHtml(item.hhmm)}</strong></td>
+            <td><span class="badge-free">Libre</span></td>
+            <td>-</td>
+            <td style="color:#64748B;">Hueco disponible</td>
+            <td>-</td>
+            <td>-</td>
+            <td>
+              <div class="actions-group">
+                <button type="button" class="btn-free" onclick="event.stopPropagation();openBookingModalForSlot('${dateStr}', '${item.hhmm}')">+ Reservar</button>
+              </div>
+            </td>
+          `;
+          tbody.appendChild(tr);
+          return;
+        }
+
+        const b = item.booking;
         const hIni = new Date(b.startIso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
         const hFin = new Date(b.endIso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
         const fullName = `${b.firstName || ""} ${b.lastName || ""}`.trim() || b.title;
-        const isBlockedDay = (b.serviceName === "NO LABORABLE") || (b.firstName === "NO LABORABLE");
-        const waPhone = isBlockedDay ? "" : normalizeWaPhone(b.phone);
+        const waPhone = normalizeWaPhone(b.phone);
         const notified = isWaNotified(b);
 
-        const waBadge = isBlockedDay
-          ? `<span class="badge-closed">Festivo / Cerrado</span>`
-          : (!waPhone
-              ? `<span style="color:#94A3B8; font-size:0.8rem;">Sin tel.</span>`
-              : (notified
-                  ? `<span class="badge-sent">✓ Avisado</span>`
-                  : `<span class="badge-pending">Pendiente</span>`));
+        const waBadge = !waPhone
+          ? `<span style="color:#94A3B8; font-size:0.8rem;">Sin tel.</span>`
+          : (notified
+              ? `<span class="badge-sent">✓ Avisado</span>`
+              : `<span class="badge-pending">Pendiente</span>`);
 
         const waButton = waPhone
-          ? `<button class="btn-wa" onclick="openSingleWa(${idx})">WhatsApp</button>`
+          ? `<button type="button" class="btn-wa" onclick="openSingleWa(${item.bookingIdx})">WhatsApp</button>`
           : "";
 
-        const codeBadge = (!isBlockedDay && b.reservationCode)
+        const codeBadge = b.reservationCode
           ? `<span class="code-pill">${escapeHtml(b.reservationCode)}</span>`
           : `-`;
 
-        const cancelLabel = isBlockedDay ? "Desbloquear día" : "Cancelar";
-
-        const tr = document.createElement("tr");
         tr.innerHTML = `
           <td><strong>${hIni} - ${hFin}</strong></td>
           <td>${escapeHtml(fullName)}</td>
-          <td>${escapeHtml(isBlockedDay ? "-" : (b.phone || "-"))}</td>
+          <td>${escapeHtml(b.phone || "-")}</td>
           <td>
             ${escapeHtml(b.serviceName || b.title)}
             ${b.reason ? `<br><small style="color:#64748B;">${escapeHtml(b.reason)}</small>` : ""}
@@ -400,7 +844,7 @@
           <td>
             <div class="actions-group">
               ${waButton}
-              <button class="btn-cancel" onclick="cancelBooking('${escapeHtml(b.bookingId)}', ${isBlockedDay})">${cancelLabel}</button>
+              <button type="button" class="btn-cancel" onclick="cancelBooking('${escapeHtml(b.bookingId)}', false)">Cancelar</button>
             </div>
           </td>
         `;
@@ -409,6 +853,13 @@
     }
 
     async function fetchBookingsForDate(ds) {
+      AGENDA_CODE = agendaCodeInput.value.trim().toUpperCase();
+      if (!AGENDA_CODE) {
+        showBanner("Introduce el código de agenda antes de consultar las citas.", true);
+        return null;
+      }
+      await initPanel();
+
       const pass = document.getElementById("adminPass").value;
       if (!pass) {
         showBanner("Introduce la clave del panel antes de consultar las citas.", true);
@@ -472,7 +923,9 @@
         return;
       }
 
-      if (!confirm(`Hay ${pendientes.length} cita(s) pendiente(s) de avisar para mañana (${tomorrow}).\n\nSe abrirá WhatsApp para cada cliente uno por uno y se marcarán como avisados. ¿Comenzar?`)) {
+      if (!confirm(`Hay ${pendientes.length} cita(s) pendiente(s) de avisar para mañana (${tomorrow}).
+
+Se abrirá WhatsApp para cada cliente uno por uno y se marcarán como avisados. ¿Comenzar?`)) {
         return;
       }
 
@@ -483,7 +936,10 @@
         const nombre = `${b.firstName || ""} ${b.lastName || ""}`.trim() || b.phone;
 
         if (i > 0) {
-          const seguir = confirm(`Siguiente aviso (${i + 1} de ${pendientes.length}):\n${hora} - ${nombre} (${b.phone})\n\nPulsa Aceptar para abrir su WhatsApp o Cancelar para detener.`);
+          const seguir = confirm(`Siguiente aviso (${i + 1} de ${pendientes.length}):
+${hora} - ${nombre} (${b.phone})
+
+Pulsa Aceptar para abrir su WhatsApp o Cancelar para detener.`);
           if (!seguir) break;
         }
 
@@ -497,6 +953,11 @@
     }
 
     async function blockDay() {
+      AGENDA_CODE = agendaCodeInput.value.trim().toUpperCase();
+      if (!AGENDA_CODE) {
+        showBanner("Introduce el código de agenda antes de bloquear un día.", true);
+        return;
+      }
       const ds = document.getElementById("filterDate").value;
       const pass = document.getElementById("adminPass").value;
       if (!pass) {
