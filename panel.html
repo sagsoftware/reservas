@@ -501,8 +501,7 @@
       if (cod) lines.push(`🔑 *Código:* ${cod}`);
       lines.push("¡Te esperamos!");
 
-      return `https://wa.me/${waPhone}?text=${encodeURIComponent(lines.join("
-"))}`;
+      return `https://wa.me/${waPhone}?text=${encodeURIComponent(lines.join("\n"))}`;
     }
 
     function openSingleWa(idx) {
@@ -923,9 +922,7 @@
         return;
       }
 
-      if (!confirm(`Hay ${pendientes.length} cita(s) pendiente(s) de avisar para mañana (${tomorrow}).
-
-Se abrirá WhatsApp para cada cliente uno por uno y se marcarán como avisados. ¿Comenzar?`)) {
+      if (!confirm(`Hay ${pendientes.length} cita(s) pendiente(s) de avisar para mañana (${tomorrow}).\n\nSe abrirá WhatsApp para cada cliente uno por uno y se marcarán como avisados. ¿Comenzar?`)) {
         return;
       }
 
@@ -936,10 +933,7 @@ Se abrirá WhatsApp para cada cliente uno por uno y se marcarán como avisados. 
         const nombre = `${b.firstName || ""} ${b.lastName || ""}`.trim() || b.phone;
 
         if (i > 0) {
-          const seguir = confirm(`Siguiente aviso (${i + 1} de ${pendientes.length}):
-${hora} - ${nombre} (${b.phone})
-
-Pulsa Aceptar para abrir su WhatsApp o Cancelar para detener.`);
+          const seguir = confirm(`Siguiente aviso (${i + 1} de ${pendientes.length}):\n${hora} - ${nombre} (${b.phone})\n\nPulsa Aceptar para abrir su WhatsApp o Cancelar para detener.`);
           if (!seguir) break;
         }
 
