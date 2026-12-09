@@ -313,7 +313,7 @@
       <input type="text" id="agendaCodeInput" placeholder="Código Agenda" style="width:145px;" />
       <input type="password" id="adminPass" placeholder="Clave Panel" style="width:160px;" />
       <input type="date" id="filterDate" />
-      <button class="btn-primary" onclick="loadBookings()">Actualizar Ahora</button>
+      <button class="btn-primary" onclick="loadBookings()">Actualizar</button>
       <button class="btn-tomorrow" onclick="loadTomorrowBookings()">Ver Mañana</button>
       <button class="btn-wa-batch" onclick="sendBatchTomorrowWa()">Avisar Pendientes de Mañana (WhatsApp)</button>
       <button class="btn-block" onclick="blockDay()">Bloquear día (Festivo / Cerrado)</button>
@@ -377,6 +377,7 @@
     let AGENDA_CODE = (params.get("agenda") || params.get("agendaCode") || localStorage.getItem("sag_panel_agenda") || "").trim().toUpperCase();
     const DAYS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
     const AUTO_REFRESH_MS = 45000;
+    const NL = String.fromCharCode(10);
 
     let BIZ_NAME = AGENDA_CODE;
     let CFG = {};
@@ -392,7 +393,6 @@
     agendaCodeInput.value = AGENDA_CODE;
     filterDateInput.value = toYMD(new Date());
 
-    // Recuperar clave guardada en la sesión actual si existe
     try {
       const savedPass = sessionStorage.getItem("sag_panel_pass_" + (AGENDA_CODE || "default"));
       if (savedPass) adminPassInput.value = savedPass;
@@ -600,8 +600,7 @@
       if (cod) lines.push(`🔑 *Código:* ${cod}`);
       lines.push("¡Te esperamos!");
 
-      return `https://wa.me/${waPhone}?text=${encodeURIComponent(lines.join("
-"))}`;
+      return `https://wa.me/${waPhone}?text=${encodeURIComponent(lines.join(NL))}`;
     }
 
     function openSingleWa(idx) {
@@ -1036,9 +1035,7 @@
         return;
       }
 
-      if (!confirm(`Hay ${pendientes.length} cita(s) pendiente(s) de avisar para mañana (${tomorrow}).
-
-Se abrirá WhatsApp para cada cliente uno por uno y se marcarán como avisados. ¿Comenzar?`)) {
+      if (!confirm(`Hay ${pendientes.length} cita(s) pendiente(s) de avisar para mañana (${tomorrow}).${NL}${NL}Se abrirá WhatsApp para cada cliente uno por uno y se marcarán como avisados. ¿Comenzar?`)) {
         return;
       }
 
@@ -1049,10 +1046,7 @@ Se abrirá WhatsApp para cada cliente uno por uno y se marcarán como avisados. 
         const nombre = `${b.firstName || ""} ${b.lastName || ""}`.trim() || b.phone;
 
         if (i > 0) {
-          const seguir = confirm(`Siguiente aviso (${i + 1} de ${pendientes.length}):
-${hora} - ${nombre} (${b.phone})
-
-Pulsa Aceptar para abrir su WhatsApp o Cancelar para detener.`);
+          const seguir = confirm(`Siguiente aviso (${i + 1} de ${pendientes.length}):${NL}${hora} - ${nombre} (${b.phone})${NL}${NL}Pulsa Aceptar para abrir su WhatsApp o Cancelar para detener.`);
           if (!seguir) break;
         }
 
@@ -1146,7 +1140,6 @@ Pulsa Aceptar para abrir su WhatsApp o Cancelar para detener.`);
       }
     }
 
-    // Auto-refresco silencioso en segundo plano
     setInterval(() => {
       if (!autoRefreshEnabled) return;
       if (document.hidden) return;
@@ -1157,7 +1150,6 @@ Pulsa Aceptar para abrir su WhatsApp o Cancelar para detener.`);
       }
     }, AUTO_REFRESH_MS);
 
-    // También sincroniza al volver a enfocar la pestaña
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden && autoRefreshEnabled && !document.getElementById("bookingModal").classList.contains("open")) {
         const ds = filterDateInput.value;
